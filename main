@@ -232,6 +232,7 @@ local Config = {
 	ShowLockBtn = true,
 	AutoTagInfector = false,
 	InfJump = false,
+	JumpPowerBoost = 55,
 	AntiAFK = true,
 }
 
@@ -292,7 +293,7 @@ local titleLabel = create("TextLabel", {
 	Position = UDim2.new(0, 14, 0, 0),
 	Size = UDim2.new(1, -84, 1, 0),
 	Font = Enum.Font.GothamBold,
-	Text = "⚡ ZENX-FAKE A PLAYER V3.2",
+	Text = "⚡ ZENX-FAKE A PLAYER V3.3",
 	TextSize = 14,
 	TextColor3 = Color3.new(1, 1, 1),
 	TextXAlignment = Enum.TextXAlignment.Left,
@@ -732,13 +733,15 @@ local function createMarker(model)
 	m.MaxDistance = Config.CamMaxRange
 	m.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	m.Parent = parentGui
-	create("ImageLabel", {
+	create("Frame", {
 		Parent = m,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(22, 22),
 		BackgroundTransparency = 1,
-		Size = UDim2.fromScale(1, 1),
-		Image = "rbxassetid://115409148246822",
-		ScaleType = Enum.ScaleType.Fit,
-		ZIndex = 10,
+	}, {
+		create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+		stroke(Theme.Good, 2, 0.05),
 	})
 	targetMarker = m
 end
@@ -826,12 +829,82 @@ local function setSpeedState(state, syncToggle)
 	end
 end
 
-local function setInfJumpState(state, syncToggle)
-	Config.InfJump = state and true or false
+local savedJumpPower, savedJumpHeight, savedUseJumpPower = nil, nil, nil
+local infJumpConn = nil
+
+local function applyJumpBoost(hum, active)
+	if not hum then return end
+	if active then
+		if savedJumpPower == nil then
+			savedJumpPower = hum.JumpPower
+			savedJumpHeight = hum.JumpHeight
+			savedUseJumpPower = hum.UseJumpPower
+		end
+		pcall(function()
+			hum.UseJumpPower = true
+			hum.JumpPower = math.max(hum.JumpPower, Config.JumpPowerBoost)
+		end)
+	elseif savedJumpPower ~= nil then
+		pcall(function()
+			if savedUseJumpPower ~= nil then hum.UseJumpPower = savedUseJumpPower end
+			hum.JumpPower = savedJumpPower
+			if savedJumpHeight ~= nil then hum.JumpHeight = savedJumpHeight end
+		end)
+		savedJumpPower, savedJumpHeight, savedUseJumpPower = nil, nil, nil
+	end
+end
+
+local function syncInfJumpState(active, syncToggle)
+	Config.InfJump = active and true or false
+	if infJumpConn then
+		pcall(function() infJumpConn:Disconnect() end)
+		infJumpConn = nil
+	end
+
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+	if Config.InfJump and not isCleanedUp then
+		applyJumpBoost(hum, true)
+		infJumpConn = UserInputService.JumpRequest:Connect(function()
+			if isCleanedUp or not Config.InfJump then return end
+			local c = LocalPlayer.Character
+			local h = c and c:FindFirstChildOfClass("Humanoid")
+			local r = getHRP(c)
+			if h and h.Health > 0 then
+				applyJumpBoost(h, true)
+				pcall(function()
+					h:ChangeState(Enum.HumanoidStateType.Jumping)
+				end)
+				if r then
+					local jumpVel = math.max(h.JumpPower, Config.JumpPowerBoost)
+					if r.AssemblyLinearVelocity.Y < jumpVel * 0.75 then
+						r.AssemblyLinearVelocity = Vector3.new(
+							r.AssemblyLinearVelocity.X,
+							jumpVel,
+							r.AssemblyLinearVelocity.Z
+						)
+					end
+				end
+			end
+		end)
+	else
+		applyJumpBoost(hum, false)
+	end
+
 	if syncToggle and infJumpToggleRef then
 		infJumpToggleRef.Set(Config.InfJump, true)
 	end
 end
+
+onCleanup(function()
+	if infJumpConn then
+		pcall(function() infJumpConn:Disconnect() end)
+		infJumpConn = nil
+	end
+	local char = LocalPlayer.Character
+	applyJumpBoost(char and char:FindFirstChildOfClass("Humanoid"), false)
+end)
 
 track(LockScreenBtn.Activated:Connect(function()
 	if not lockBtnWasDragged() then
@@ -897,11 +970,15 @@ end))
 
 local function onCharacter(char)
 	if isCleanedUp then return end
+	savedJumpPower, savedJumpHeight, savedUseJumpPower = nil, nil, nil
 	if isLocked or Config.CamlockEnabled then
 		clearLockState(true)
 	end
 	local hum = char:WaitForChild("Humanoid", 5)
 	if hum then
+		if Config.InfJump then
+			applyJumpBoost(hum, true)
+		end
 		track(hum.Died:Connect(function()
 			clearLockState(true)
 		end))
@@ -915,48 +992,28 @@ speedRay.FilterType = Enum.RaycastFilterType.Exclude
 speedRay.IgnoreWater = true
 
 track(RunService.Heartbeat:Connect(function(dt)
-	if isCleanedUp or not Config.SpeedEnabled then return end
+	if isCleanedUp then return end
 	local char = LocalPlayer.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = getHRP(char)
-	if not (hum and hrp) or hum.Health <= 0 or hum.SeatPart then return end
+	if not (hum and hrp) or hum.Health <= 0 then return end
 
-	local moveDir = hum.MoveDirection
-	if moveDir.Magnitude > 0.05 then
-		local step = moveDir.Unit * (Config.ExtraSpeed * dt)
-		speedRay.FilterDescendantsInstances = { char }
-		local hit = Workspace:Raycast(hrp.Position, step + moveDir.Unit * 1.6, speedRay)
-		if not hit or not hit.Instance.CanCollide then
-			hrp.CFrame = hrp.CFrame + step
+	if Config.InfJump then
+		applyJumpBoost(hum, true)
+	end
+
+	if Config.SpeedEnabled and not hum.SeatPart then
+		local moveDir = hum.MoveDirection
+		if moveDir.Magnitude > 0.05 then
+			local step = moveDir.Unit * (Config.ExtraSpeed * dt)
+			speedRay.FilterDescendantsInstances = { char }
+			local hit = Workspace:Raycast(hrp.Position, step + moveDir.Unit * 1.6, speedRay)
+			if not hit or not hit.Instance.CanCollide then
+				hrp.CFrame = hrp.CFrame + step
+			end
 		end
 	end
 end))
-
-local infJumpConn = nil
-local function syncInfJumpConnection()
-	if infJumpConn then
-		pcall(function() infJumpConn:Disconnect() end)
-		infJumpConn = nil
-	end
-	if Config.InfJump and not isCleanedUp then
-		infJumpConn = UserInputService.JumpRequest:Connect(function()
-			if isCleanedUp or not Config.InfJump then return end
-			local char = LocalPlayer.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			if hum and hum.Health > 0 then
-				pcall(function()
-					hum:ChangeState(Enum.HumanoidStateType.Jumping)
-				end)
-			end
-		end)
-	end
-end
-onCleanup(function()
-	if infJumpConn then
-		pcall(function() infJumpConn:Disconnect() end)
-		infJumpConn = nil
-	end
-end)
 
 local function isLocalPlayerInfector()
 	local char = LocalPlayer.Character
@@ -1121,6 +1178,8 @@ local function cleanupScript()
 		pcall(function() infJumpConn:Disconnect() end)
 		infJumpConn = nil
 	end
+	local char = LocalPlayer.Character
+	applyJumpBoost(char and char:FindFirstChildOfClass("Humanoid"), false)
 	pcall(destroyMarker)
 	pcall(resetCamera)
 	for _, c in ipairs(connections) do
@@ -1152,8 +1211,18 @@ addSlider("Tốc Độ Cộng Thêm", 4, 45, 18, "", function(v)
 	Config.ExtraSpeed = v
 end)
 infJumpToggleRef = addToggle("Nhảy Vô Hạn (Inf Jump)", false, function(v)
-	setInfJumpState(v, false)
-	syncInfJumpConnection()
+	syncInfJumpState(v, false)
+end)
+addSlider("Sức Bật Nhảy", 45, 120, 55, "", function(v)
+	Config.JumpPowerBoost = v
+	if Config.InfJump then
+		local char = LocalPlayer.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if hum then
+			savedJumpPower = nil
+			applyJumpBoost(hum, true)
+		end
+	end
 end)
 
 addSection("Camlock Mục Tiêu")
