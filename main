@@ -27,6 +27,7 @@ end
 
 local parentGui = getGuiParent()
 local connections, cleanups, spinners = {}, {}, {}
+local isCleanedUp = false
 
 local function track(conn)
 	table.insert(connections, conn)
@@ -119,6 +120,7 @@ end
 do
 	local lastSpin = 0
 	track(RunService.Heartbeat:Connect(function()
+		if isCleanedUp then return end
 		local now = os.clock()
 		if now - lastSpin < 0.08 then return end
 		lastSpin = now
@@ -151,14 +153,14 @@ local function makeDraggable(handle, target, scaleObj)
 	local dragging, moved = false, false
 	local startPos, startInput
 
-	handle.InputBegan:Connect(function(input)
+	track(handle.InputBegan:Connect(function(input)
 		if isPress(input) then
 			dragging = true
 			moved = false
 			startInput = input.Position
 			startPos = target.Position
 		end
-	end)
+	end))
 	track(UserInputService.InputChanged:Connect(function(input)
 		if dragging and isMove(input) then
 			local delta = input.Position - startInput
@@ -198,6 +200,7 @@ local FloatGui = create("ScreenGui", {
 	Name = "ZenxFakePlayerFloat",
 	ResetOnSpawn = false,
 	Enabled = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	DisplayOrder = 101,
 	Parent = parentGui,
 })
@@ -206,23 +209,15 @@ local LockBtnGui = create("ScreenGui", {
 	Name = "ZenxFakePlayerLockBtn",
 	ResetOnSpawn = false,
 	Enabled = true,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	DisplayOrder = 102,
 	Parent = parentGui,
 })
 
-local FovGui = create("ScreenGui", {
-	Name = "ZenxFakePlayerFov",
-	ResetOnSpawn = false,
-	IgnoreGuiInset = true,
-	Enabled = true,
-	Parent = parentGui,
-})
-
 onCleanup(function()
-	MainGui:Destroy()
-	FloatGui:Destroy()
-	LockBtnGui:Destroy()
-	FovGui:Destroy()
+	pcall(function() MainGui:Destroy() end)
+	pcall(function() FloatGui:Destroy() end)
+	pcall(function() LockBtnGui:Destroy() end)
 end)
 
 local Config = {
@@ -232,13 +227,9 @@ local Config = {
 	MenuKey = Enum.KeyCode.Z,
 	CamlockEnabled = false,
 	LockKey = Enum.KeyCode.Q,
-	LockSmooth = 0.35,
 	CamMaxRange = 500,
+	IncludeNpc = true,
 	ShowLockBtn = true,
-	UseFov = false,
-	ShowFov = false,
-	FovRadius = 150,
-	TeamCheck = false,
 	AutoTagInfector = false,
 	InfJump = false,
 	AntiAFK = true,
@@ -257,6 +248,7 @@ addAccentStroke(Main, 2)
 
 local Scale = create("UIScale", { Parent = Main })
 local function updateScale()
+	if isCleanedUp then return end
 	local cam = Workspace.CurrentCamera
 	if cam then
 		local vs = cam.ViewportSize
@@ -273,6 +265,7 @@ local TopBar = create("Frame", {
 	BackgroundColor3 = Theme.PanelAlt,
 	BackgroundTransparency = 0.25,
 	Size = UDim2.new(1, 0, 0, 42),
+	ZIndex = 3,
 }, { corner(14) })
 
 create("Frame", {
@@ -281,6 +274,7 @@ create("Frame", {
 	BackgroundTransparency = 0.25,
 	Position = UDim2.new(0, 0, 0, 26),
 	Size = UDim2.new(1, 0, 0, 16),
+	ZIndex = 2,
 })
 
 create("Frame", {
@@ -289,6 +283,7 @@ create("Frame", {
 	BackgroundTransparency = 0.4,
 	Position = UDim2.new(0, 0, 0, 42),
 	Size = UDim2.new(1, 0, 0, 1),
+	ZIndex = 3,
 })
 
 local titleLabel = create("TextLabel", {
@@ -297,10 +292,11 @@ local titleLabel = create("TextLabel", {
 	Position = UDim2.new(0, 14, 0, 0),
 	Size = UDim2.new(1, -84, 1, 0),
 	Font = Enum.Font.GothamBold,
-	Text = "⚡ ZENX-FAKE A PLAYER V3",
+	Text = "⚡ ZENX-FAKE A PLAYER V3.2",
 	TextSize = 14,
 	TextColor3 = Color3.new(1, 1, 1),
 	TextXAlignment = Enum.TextXAlignment.Left,
+	ZIndex = 4,
 })
 create("UIGradient", { Parent = titleLabel, Color = ColorSequence.new(Theme.Accent, Theme.Accent2) })
 
@@ -309,21 +305,22 @@ local function topButton(text, xOff, hoverColor)
 		Parent = TopBar,
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, xOff, 0.5, 0),
-		Size = UDim2.new(0, 26, 0, 26),
+		Size = UDim2.new(0, 28, 0, 28),
 		BackgroundColor3 = Theme.Element,
 		Font = Enum.Font.GothamBold,
 		Text = text,
 		TextSize = 13,
 		TextColor3 = Theme.Text,
 		AutoButtonColor = false,
+		ZIndex = 6,
 	}, { create("UICorner", { CornerRadius = UDim.new(1, 0) }) })
-	b.MouseEnter:Connect(function() tween(b, 0.15, { BackgroundColor3 = hoverColor }) end)
-	b.MouseLeave:Connect(function() tween(b, 0.15, { BackgroundColor3 = Theme.Element }) end)
+	track(b.MouseEnter:Connect(function() tween(b, 0.15, { BackgroundColor3 = hoverColor }) end))
+	track(b.MouseLeave:Connect(function() tween(b, 0.15, { BackgroundColor3 = Theme.Element }) end))
 	return b
 end
 
 local CloseBtn = topButton("✕", -10, Theme.Danger)
-local MinBtn = topButton("–", -42, Theme.ElementHover)
+local MinBtn = topButton("–", -44, Theme.ElementHover)
 
 makeDraggable(TopBar, Main, Scale)
 
@@ -338,6 +335,7 @@ local FloatBtn = create("TextButton", {
 	TextSize = 12,
 	TextColor3 = Theme.Accent,
 	AutoButtonColor = false,
+	ZIndex = 5,
 }, { create("UICorner", { CornerRadius = UDim.new(1, 0) }) })
 addAccentStroke(FloatBtn, 2)
 local floatWasDragged = makeDraggable(FloatBtn, FloatBtn)
@@ -353,39 +351,29 @@ local LockScreenBtn = create("TextButton", {
 	TextSize = 11,
 	TextColor3 = Theme.Text,
 	AutoButtonColor = false,
+	ZIndex = 5,
 }, {
 	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
 	stroke(Theme.Accent, 2, 0.1),
 })
 local lockBtnWasDragged = makeDraggable(LockScreenBtn, LockScreenBtn)
 
-local FovCircle = create("Frame", {
-	Parent = FovGui,
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromOffset(Config.FovRadius * 2, Config.FovRadius * 2),
-	BackgroundTransparency = 1,
-	Visible = false,
-}, {
-	create("UICorner", { CornerRadius = UDim.new(1, 0) }),
-	stroke(Theme.Accent, 1.5, 0.2),
-})
-
 local menuVisible = true
 local function setMenuVisible(state)
+	if isCleanedUp then return end
 	menuVisible = state and true or false
 	MainGui.Enabled = menuVisible
 	FloatGui.Enabled = not menuVisible
 end
 
-MinBtn.MouseButton1Click:Connect(function()
+track(MinBtn.Activated:Connect(function()
 	setMenuVisible(false)
-end)
-FloatBtn.MouseButton1Click:Connect(function()
+end))
+track(FloatBtn.Activated:Connect(function()
 	if not floatWasDragged() then
 		setMenuVisible(true)
 	end
-end)
+end))
 
 local Page = create("ScrollingFrame", {
 	Parent = Main,
@@ -396,6 +384,7 @@ local Page = create("ScrollingFrame", {
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 	ScrollBarThickness = 3,
 	ScrollBarImageColor3 = Theme.Accent,
+	ZIndex = 3,
 }, {
 	create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 7) }),
 	create("UIPadding", { PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 8) }),
@@ -460,6 +449,8 @@ local function addToggle(text, default, callback)
 		Size = UDim2.new(1, 0, 1, 0),
 		BackgroundTransparency = 1,
 		Text = "",
+		AutoButtonColor = false,
+		ZIndex = 4,
 	})
 
 	local state = default or false
@@ -475,7 +466,9 @@ local function addToggle(text, default, callback)
 		end
 	end
 
-	hit.MouseButton1Click:Connect(function() update(not state, false) end)
+	track(hit.Activated:Connect(function()
+		update(not state, false)
+	end))
 	if state then update(true, false) end
 	return {
 		Get = function() return state end,
@@ -535,6 +528,8 @@ local function addSlider(text, min, max, default, suffix, callback)
 		Size = UDim2.new(1, -16, 0, 24),
 		BackgroundTransparency = 1,
 		Text = "",
+		AutoButtonColor = false,
+		ZIndex = 4,
 	})
 
 	local sliding = false
@@ -546,12 +541,12 @@ local function addSlider(text, min, max, default, suffix, callback)
 		if callback then task.spawn(pcall, callback, val) end
 	end
 
-	hit.InputBegan:Connect(function(input)
+	track(hit.InputBegan:Connect(function(input)
 		if isPress(input) then
 			sliding = true
 			setVal(input.Position.X)
 		end
-	end)
+	end))
 	track(UserInputService.InputChanged:Connect(function(input)
 		if sliding and isMove(input) then setVal(input.Position.X) end
 	end))
@@ -591,18 +586,19 @@ local function addKeybind(text, defaultKey, callback)
 		TextSize = 11,
 		TextColor3 = Theme.Accent,
 		AutoButtonColor = false,
+		ZIndex = 4,
 	}, { corner(6) })
 
 	local currentKey = defaultKey
 	local listening = false
 
-	btn.MouseButton1Click:Connect(function()
+	track(btn.Activated:Connect(function()
 		listening = true
 		btn.Text = "..."
 		btn.TextColor3 = Theme.Warn
-	end)
+	end))
 
-	track(UserInputService.InputBegan:Connect(function(input, gp)
+	track(UserInputService.InputBegan:Connect(function(input)
 		if listening then
 			if input.UserInputType == Enum.UserInputType.Keyboard then
 				listening = false
@@ -613,7 +609,6 @@ local function addKeybind(text, defaultKey, callback)
 				btn.TextColor3 = Theme.Accent
 				if callback then task.spawn(pcall, callback, currentKey) end
 			end
-			return
 		end
 	end))
 
@@ -626,15 +621,60 @@ local function addKeybind(text, defaultKey, callback)
 	}
 end
 
+local function addButton(text, callback)
+	local b = create("TextButton", {
+		Parent = Page,
+		Size = UDim2.new(1, 0, 0, 36),
+		BackgroundColor3 = Theme.Element,
+		BackgroundTransparency = 0.25,
+		Font = Enum.Font.GothamSemibold,
+		Text = text,
+		TextSize = 12,
+		TextColor3 = Theme.Accent,
+		AutoButtonColor = false,
+		ZIndex = 4,
+	}, { corner(8), stroke(Theme.Accent, 1, 0.45) })
+	track(b.MouseEnter:Connect(function() tween(b, 0.15, { BackgroundColor3 = Theme.ElementHover }) end))
+	track(b.MouseLeave:Connect(function() tween(b, 0.15, { BackgroundColor3 = Theme.Element }) end))
+	track(b.Activated:Connect(function()
+		if callback then task.spawn(pcall, callback) end
+	end))
+	return b
+end
+
 local function getHRP(model)
 	if not model then return nil end
 	return model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")
+end
+
+local npcParams = OverlapParams.new()
+npcParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local function npcModelsNear(pos, radius)
+	local list = {}
+	local char = LocalPlayer.Character
+	npcParams.FilterDescendantsInstances = char and { char } or {}
+	local ok, parts = pcall(Workspace.GetPartBoundsInRadius, Workspace, pos, radius, npcParams)
+	if not ok or not parts then return list end
+	local seen = {}
+	for i = 1, #parts do
+		local p = parts[i]
+		if p.Name == "HumanoidRootPart" then
+			local m = p.Parent
+			if m and not seen[m] and m:IsA("Model") and not Players:GetPlayerFromCharacter(m) then
+				seen[m] = true
+				list[#list + 1] = m
+			end
+		end
+	end
+	return list
 end
 
 local isLocked = false
 local targetPart, targetHum, targetMarker = nil, nil, nil
 local camlockToggleRef = nil
 local speedToggleRef = nil
+local infJumpToggleRef = nil
 
 local function destroyMarker()
 	if targetMarker then
@@ -655,6 +695,7 @@ local function resetCamera()
 end
 
 local function refreshLockBtn()
+	if isCleanedUp then return end
 	LockBtnGui.Enabled = Config.ShowLockBtn
 	if isLocked or Config.CamlockEnabled then
 		LockScreenBtn.Text = "LOCK\nON"
@@ -691,26 +732,15 @@ local function createMarker(model)
 	m.MaxDistance = Config.CamMaxRange
 	m.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	m.Parent = parentGui
-	create("Frame", {
+	create("ImageLabel", {
 		Parent = m,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(22, 22),
 		BackgroundTransparency = 1,
-	}, {
-		create("UICorner", { CornerRadius = UDim.new(1, 0) }),
-		stroke(Theme.Good, 2, 0.05),
+		Size = UDim2.fromScale(1, 1),
+		Image = "rbxassetid://115409148246822",
+		ScaleType = Enum.ScaleType.Fit,
+		ZIndex = 10,
 	})
 	targetMarker = m
-end
-
-local function isSameTeam(plr)
-	if not Config.TeamCheck then return false end
-	if plr == LocalPlayer then return true end
-	if LocalPlayer.Team and plr.Team and LocalPlayer.Team == plr.Team then
-		return true
-	end
-	return false
 end
 
 local function getValidTargetPart(model)
@@ -718,9 +748,7 @@ local function getValidTargetPart(model)
 		return nil, nil
 	end
 	local hum = model:FindFirstChildOfClass("Humanoid")
-	if not hum or hum.Health <= 0 or hum:GetState() == Enum.HumanoidStateType.Dead then
-		return nil, nil
-	end
+	if not hum or hum.Health <= 0 then return nil, nil end
 	local part = model:FindFirstChild("HumanoidRootPart")
 		or model.PrimaryPart
 		or model:FindFirstChild("UpperTorso")
@@ -731,54 +759,45 @@ local function getValidTargetPart(model)
 	return nil, nil
 end
 
-local function getAimScreenCenter(cam)
-	local vp = cam.ViewportSize
-	local inset = GuiService:GetGuiInset()
-	return Vector2.new(vp.X * 0.5, vp.Y * 0.5 - inset.Y * 0.5)
-end
-
 local function findBestTarget()
 	local char = LocalPlayer.Character
 	local hrp = getHRP(char)
 	local cam = Workspace.CurrentCamera
 	if not (hrp and cam) then return nil, nil end
 
-	local center = getAimScreenCenter(cam)
-	local bestPart, bestHum, minScore = nil, nil, math.huge
+	local vp = cam.ViewportSize
+	local center = Vector2.new(vp.X / 2, vp.Y / 2)
+	local bestPart, bestHum, minDist = nil, nil, math.huge
 
-	for _, p in ipairs(Players:GetPlayers()) do
-		if p ~= LocalPlayer and not isSameTeam(p) and p.Character and Players:GetPlayerFromCharacter(p.Character) == p then
-			local part, hum = getValidTargetPart(p.Character)
-			if part and (part.Position - hrp.Position).Magnitude <= Config.CamMaxRange then
-				local sp, onScreen = cam:WorldToViewportPoint(part.Position)
-				if onScreen and sp.Z > 0 then
-					local screenDist = (Vector2.new(sp.X, sp.Y) - center).Magnitude
-					if not Config.UseFov or screenDist <= Config.FovRadius then
-						local score = Config.UseFov and screenDist or (part.Position - hrp.Position).Magnitude
-						if score < minScore then
-							minScore = score
-							bestPart, bestHum = part, hum
-						end
-					end
+	local function consider(model)
+		local part, hum = getValidTargetPart(model)
+		if part and (part.Position - hrp.Position).Magnitude <= Config.CamMaxRange then
+			local sp, onScreen = cam:WorldToViewportPoint(part.Position)
+			if onScreen then
+				local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+				if d < minDist then
+					minDist = d
+					bestPart, bestHum = part, hum
 				end
 			end
 		end
 	end
 
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= LocalPlayer and p.Character then consider(p.Character) end
+	end
+	if Config.IncludeNpc then
+		for _, m in ipairs(npcModelsNear(hrp.Position, Config.CamMaxRange)) do
+			consider(m)
+		end
+	end
 	return bestPart, bestHum
 end
 
 local function lockOn()
 	local part, hum = findBestTarget()
 	if not (part and hum) then
-		isLocked = false
-		Config.CamlockEnabled = false
-		destroyMarker()
-		resetCamera()
-		refreshLockBtn()
-		if camlockToggleRef then
-			camlockToggleRef.Set(false, true)
-		end
+		clearLockState(true)
 		return false
 	end
 	targetPart, targetHum = part, hum
@@ -807,14 +826,21 @@ local function setSpeedState(state, syncToggle)
 	end
 end
 
-LockScreenBtn.MouseButton1Click:Connect(function()
+local function setInfJumpState(state, syncToggle)
+	Config.InfJump = state and true or false
+	if syncToggle and infJumpToggleRef then
+		infJumpToggleRef.Set(Config.InfJump, true)
+	end
+end
+
+track(LockScreenBtn.Activated:Connect(function()
 	if not lockBtnWasDragged() then
 		setCamlockState(not (isLocked or Config.CamlockEnabled), true)
 	end
-end)
+end))
 
 track(UserInputService.InputBegan:Connect(function(input, gp)
-	if gp or UserInputService:GetFocusedTextBox() then return end
+	if isCleanedUp or gp or UserInputService:GetFocusedTextBox() then return end
 	if input.UserInputType == Enum.UserInputType.Keyboard then
 		if input.KeyCode == Config.MenuKey then
 			setMenuVisible(not menuVisible)
@@ -826,25 +852,22 @@ track(UserInputService.InputBegan:Connect(function(input, gp)
 	end
 end))
 
+pcall(function() RunService:UnbindFromRenderStep("ZenxFakePlayerCamlock") end)
 track(RunService.RenderStepped:Connect(function()
-	local cam = Workspace.CurrentCamera
-	if cam then
-		local center = getAimScreenCenter(cam)
-		FovCircle.Position = UDim2.fromOffset(center.X, center.Y)
+	if isCleanedUp then return end
+	if not (isLocked and Config.CamlockEnabled) then
+		if targetMarker then destroyMarker() end
+		return
 	end
-	FovCircle.Size = UDim2.fromOffset(Config.FovRadius * 2, Config.FovRadius * 2)
-	FovCircle.Visible = Config.UseFov and Config.ShowFov
-
-	if not (isLocked and Config.CamlockEnabled) then return end
 
 	if not (targetPart and targetPart.Parent and targetHum and targetHum.Health > 0) then
 		clearLockState(true)
 		return
 	end
-
 	local char = LocalPlayer.Character
 	local hrp = getHRP(char)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local cam = Workspace.CurrentCamera
 	if not (hrp and hum and hum.Health > 0 and cam) then
 		clearLockState(true)
 		return
@@ -869,34 +892,30 @@ track(RunService.RenderStepped:Connect(function()
 	cam.CameraType = Enum.CameraType.Scriptable
 	local desired = hrp.CFrame:ToWorldSpace(CFrame.new(0, 6, 12))
 	local targetCF = CFrame.lookAt(desired.Position, targetPart.Position)
-	cam.CFrame = cam.CFrame:Lerp(targetCF, Config.LockSmooth)
+	cam.CFrame = cam.CFrame:Lerp(targetCF, 0.35)
 end))
 
 local function onCharacter(char)
+	if isCleanedUp then return end
 	if isLocked or Config.CamlockEnabled then
 		clearLockState(true)
 	end
 	local hum = char:WaitForChild("Humanoid", 5)
 	if hum then
-		hum.Died:Connect(function()
+		track(hum.Died:Connect(function()
 			clearLockState(true)
-		end)
+		end))
 	end
 end
 if LocalPlayer.Character then task.spawn(onCharacter, LocalPlayer.Character) end
 track(LocalPlayer.CharacterAdded:Connect(function(char) task.spawn(onCharacter, char) end))
-
-onCleanup(function()
-	pcall(destroyMarker)
-	pcall(resetCamera)
-end)
 
 local speedRay = RaycastParams.new()
 speedRay.FilterType = Enum.RaycastFilterType.Exclude
 speedRay.IgnoreWater = true
 
 track(RunService.Heartbeat:Connect(function(dt)
-	if not Config.SpeedEnabled then return end
+	if isCleanedUp or not Config.SpeedEnabled then return end
 	local char = LocalPlayer.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local hrp = getHRP(char)
@@ -913,14 +932,31 @@ track(RunService.Heartbeat:Connect(function(dt)
 	end
 end))
 
-track(UserInputService.JumpRequest:Connect(function()
-	if not Config.InfJump then return end
-	local char = LocalPlayer.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if hum and hum.Health > 0 then
-		hum:ChangeState(Enum.HumanoidStateType.Jumping)
+local infJumpConn = nil
+local function syncInfJumpConnection()
+	if infJumpConn then
+		pcall(function() infJumpConn:Disconnect() end)
+		infJumpConn = nil
 	end
-end))
+	if Config.InfJump and not isCleanedUp then
+		infJumpConn = UserInputService.JumpRequest:Connect(function()
+			if isCleanedUp or not Config.InfJump then return end
+			local char = LocalPlayer.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if hum and hum.Health > 0 then
+				pcall(function()
+					hum:ChangeState(Enum.HumanoidStateType.Jumping)
+				end)
+			end
+		end)
+	end
+end
+onCleanup(function()
+	if infJumpConn then
+		pcall(function() infJumpConn:Disconnect() end)
+		infJumpConn = nil
+	end
+end)
 
 local function isLocalPlayerInfector()
 	local char = LocalPlayer.Character
@@ -1024,7 +1060,7 @@ end
 
 local lastTagPress = 0
 task.spawn(function()
-	while env.ZenxFakePlayerCleanup do
+	while not isCleanedUp and env.ZenxFakePlayerCleanup do
 		if Config.AutoTagInfector then
 			local now = os.clock()
 			if now - lastTagPress >= 0.18 and isLocalPlayerInfector() then
@@ -1049,14 +1085,61 @@ task.spawn(function()
 end)
 
 track(LocalPlayer.Idled:Connect(function()
-	if Config.AntiAFK then
-		pcall(function()
-			local vu = game:GetService("VirtualUser")
-			vu:CaptureController()
-			vu:ClickButton2(Vector2.new())
-		end)
-	end
+	if isCleanedUp or not Config.AntiAFK then return end
+	pcall(function()
+		local vu = game:GetService("VirtualUser")
+		vu:CaptureController()
+		vu:ClickButton2(Vector2.new())
+	end)
 end))
+
+local function openInfiniteYield()
+	task.spawn(function()
+		local ok = pcall(function()
+			loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source", true))()
+		end)
+		if not ok then
+			pcall(function()
+				loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))()
+			end)
+		end
+	end)
+end
+
+local function cleanupScript()
+	if isCleanedUp then return end
+	isCleanedUp = true
+	Config.SpeedEnabled = false
+	Config.CamlockEnabled = false
+	Config.AutoTagInfector = false
+	Config.InfJump = false
+	Config.AntiAFK = false
+	isLocked = false
+	targetPart, targetHum = nil, nil
+	pcall(function() RunService:UnbindFromRenderStep("ZenxFakePlayerCamlock") end)
+	if infJumpConn then
+		pcall(function() infJumpConn:Disconnect() end)
+		infJumpConn = nil
+	end
+	pcall(destroyMarker)
+	pcall(resetCamera)
+	for _, c in ipairs(connections) do
+		pcall(function() c:Disconnect() end)
+	end
+	table.clear(connections)
+	for _, fn in ipairs(cleanups) do
+		pcall(fn)
+	end
+	table.clear(cleanups)
+	table.clear(spinners)
+	env.ZenxFakePlayerCleanup = nil
+end
+
+env.ZenxFakePlayerCleanup = cleanupScript
+onCleanup(function()
+	pcall(destroyMarker)
+	pcall(resetCamera)
+end)
 
 addSection("Di Chuyển & Tốc Độ (CFrame Speed)")
 speedToggleRef = addToggle("Bật Speed Chạy Nhanh", false, function(v)
@@ -1068,35 +1151,24 @@ end)
 addSlider("Tốc Độ Cộng Thêm", 4, 45, 18, "", function(v)
 	Config.ExtraSpeed = v
 end)
-addToggle("Nhảy Vô Hạn (Inf Jump)", false, function(v)
-	Config.InfJump = v
+infJumpToggleRef = addToggle("Nhảy Vô Hạn (Inf Jump)", false, function(v)
+	setInfJumpState(v, false)
+	syncInfJumpConnection()
 end)
 
-addSection("Camlock Mục Tiêu (CPZ Lock)")
+addSection("Camlock Mục Tiêu")
 camlockToggleRef = addToggle("Bật Camlock", false, function(v)
 	setCamlockState(v, false)
 end)
 addKeybind("Phím Bật/Tắt Lock", Enum.KeyCode.Q, function(keyCode)
 	Config.LockKey = keyCode
 end)
-addSlider("Độ Mượt Camera (x0.05)", 2, 20, 7, "", function(v)
-	Config.LockSmooth = math.clamp(v * 0.05, 0.1, 1)
+addToggle("Bao Gồm NPC", true, function(v)
+	Config.IncludeNpc = v
 end)
 addToggle("Nút Lock Nổi Trên Màn Hình", true, function(v)
 	Config.ShowLockBtn = v
 	refreshLockBtn()
-end)
-addToggle("Lọc Trong Vòng FOV", false, function(v)
-	Config.UseFov = v
-end)
-addToggle("Hiện Vòng Tròn FOV", false, function(v)
-	Config.ShowFov = v
-end)
-addSlider("Bán Kính FOV", 40, 400, 150, " px", function(v)
-	Config.FovRadius = v
-end)
-addToggle("Bỏ Qua Cùng Team", false, function(v)
-	Config.TeamCheck = v
 end)
 
 addSection("Tự Động Tag (Phe Infector)")
@@ -1105,6 +1177,9 @@ addToggle("Tự Động Ấn F Khi Hiện Chữ F (Infector)", false, function(v
 end)
 
 addSection("Hệ Thống")
+addButton("📜 Mở Script Infinite Yield (IY)", function()
+	openInfiniteYield()
+end)
 addKeybind("Phím Ẩn/Hiện Menu", Enum.KeyCode.Z, function(keyCode)
 	Config.MenuKey = keyCode
 end)
@@ -1112,9 +1187,8 @@ addToggle("Chống Văng AFK 20 Phút", true, function(v)
 	Config.AntiAFK = v
 end)
 
-CloseBtn.MouseButton1Click:Connect(function()
-	if env.UniverseCleanup then pcall(env.UniverseCleanup) end
-	if env.ZenxFakePlayerCleanup then env.ZenxFakePlayerCleanup() end
-end)
+track(CloseBtn.Activated:Connect(function()
+	cleanupScript()
+end))
 
 refreshLockBtn()
