@@ -231,6 +231,8 @@ local Config = {
 	IncludeNpc = true,
 	ShowLockBtn = true,
 	AutoTagInfector = false,
+	InstantRescueF = true,
+	AutoRescueF = false,
 	InfJump = false,
 	JumpPowerBoost = 55,
 	AntiAFK = true,
@@ -241,7 +243,7 @@ local Main = create("Frame", {
 	Parent = MainGui,
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.new(0.5, 0, 0.5, 0),
-	Size = UDim2.new(0, 460, 0, 380),
+	Size = UDim2.new(0, 460, 0, 390),
 	BackgroundColor3 = Theme.Background,
 	BackgroundTransparency = 0.08,
 }, { corner(14) })
@@ -253,7 +255,7 @@ local function updateScale()
 	local cam = Workspace.CurrentCamera
 	if cam then
 		local vs = cam.ViewportSize
-		Scale.Scale = math.clamp(math.min(vs.X / 520, vs.Y / 430), 0.55, 1)
+		Scale.Scale = math.clamp(math.min(vs.X / 520, vs.Y / 440), 0.55, 1)
 	end
 end
 updateScale()
@@ -293,7 +295,7 @@ local titleLabel = create("TextLabel", {
 	Position = UDim2.new(0, 14, 0, 0),
 	Size = UDim2.new(1, -84, 1, 0),
 	Font = Enum.Font.GothamBold,
-	Text = "⚡ ZENX-FAKE A PLAYER V3.4",
+	Text = "⚡ ZENX-FAKE A PLAYER V3.5",
 	TextSize = 14,
 	TextColor3 = Color3.new(1, 1, 1),
 	TextXAlignment = Enum.TextXAlignment.Left,
@@ -1092,6 +1094,117 @@ local function isGuiChainVisible(inst)
 	return true
 end
 
+local function isRescuePromptOrText(nameLower, textLower)
+	return nameLower:find("revive", 1, true)
+		or nameLower:find("rescue", 1, true)
+		or nameLower:find("save", 1, true)
+		or nameLower:find("help", 1, true)
+		or nameLower:find("heal", 1, true)
+		or textLower:find("revive", 1, true)
+		or textLower:find("rescue", 1, true)
+		or textLower:find("save", 1, true)
+		or textLower:find("cứu", 1, true)
+		or textLower:find("hồi sinh", 1, true)
+end
+
+local function applyInstantRescuePrompts()
+	local char = LocalPlayer.Character
+	local hrp = getHRP(char)
+	if not hrp then return nil end
+
+	local bestPrompt = nil
+	local bestDist = math.huge
+
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj:IsA("ProximityPrompt") and obj.Enabled then
+			local parentPart = obj.Parent and (obj.Parent:IsA("BasePart") and obj.Parent or obj.Parent:FindFirstChildWhichIsA("BasePart", true))
+			local dist = parentPart and (parentPart.Position - hrp.Position).Magnitude or 0
+			local nl = string.lower(obj.Name)
+			local tl = string.lower((obj.ActionText or "") .. " " .. (obj.ObjectText or ""))
+			local isRescue = obj.KeyboardKeyCode == Enum.KeyCode.F or isRescuePromptOrText(nl, tl)
+
+			if isRescue and dist <= (obj.MaxActivationDistance + 8) then
+				if Config.InstantRescueF and obj.HoldDuration > 0 then
+					pcall(function() obj.HoldDuration = 0 end)
+				end
+				if dist < bestDist then
+					bestDist = dist
+					bestPrompt = obj
+				end
+			end
+		end
+	end
+
+	return bestPrompt
+end
+
+local function isFRescuePromptShowing()
+	local bestPrompt = applyInstantRescuePrompts()
+	if bestPrompt then
+		return true, bestPrompt
+	end
+
+	local pg = LocalPlayer:FindFirstChild("PlayerGui")
+	if pg then
+		for _, obj in ipairs(pg:GetDescendants()) do
+			if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and isGuiChainVisible(obj) then
+				local anc = obj:FindFirstAncestorWhichIsA("ScreenGui")
+				if not (anc and anc.Name:find("ZenxFakePlayer", 1, true)) then
+					local txt = obj.Text:gsub("%s+", " ")
+					local low = string.lower(txt)
+					local isF = (txt == "F" or txt == "[F]" or low:find("[f]", 1, true) or low:find(" f ", 1, true) or low:match("^f%s") or low:match("%sf$"))
+					if isF and not low:find("tag", 1, true) and not low:find("infect", 1, true) then
+						return true, nil
+					end
+					if isRescuePromptOrText(string.lower(obj.Name), low) then
+						return true, nil
+					end
+				end
+			end
+		end
+	end
+
+	for _, obj in ipairs(Workspace:GetDescendants()) do
+		if obj:IsA("BillboardGui") and obj.Enabled then
+			for _, lbl in ipairs(obj:GetDescendants()) do
+				if (lbl:IsA("TextLabel") or lbl:IsA("TextButton")) and lbl.Visible then
+					local txt = lbl.Text:gsub("%s+", " ")
+					local low = string.lower(txt)
+					if (txt == "F" or txt == "[F]" or low:find("[f]", 1, true) or isRescuePromptOrText(string.lower(lbl.Name), low))
+						and not low:find("tag", 1, true) and not low:find("infect", 1, true) then
+						return true, nil
+					end
+				end
+			end
+		end
+	end
+
+	return false, nil
+end
+
+local function fireInstantRescue(promptObj)
+	if promptObj and fireproximityprompt then
+		pcall(fireproximityprompt, promptObj)
+	end
+	pcall(function()
+		VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.F, false, game)
+		task.wait(0.01)
+		VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.F, false, game)
+	end)
+end
+
+track(UserInputService.InputBegan:Connect(function(input, gp)
+	if isCleanedUp or gp or UserInputService:GetFocusedTextBox() then return end
+	if Config.InstantRescueF and input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == Enum.KeyCode.F then
+		local promptObj = applyInstantRescuePrompts()
+		if promptObj and fireproximityprompt then
+			task.defer(function()
+				pcall(fireproximityprompt, promptObj)
+			end)
+		end
+	end
+end))
+
 local function isFTagPromptShowing()
 	local pg = LocalPlayer:FindFirstChild("PlayerGui")
 	if pg then
@@ -1133,8 +1246,24 @@ local function isFTagPromptShowing()
 end
 
 local lastTagPress = 0
+local lastRescuePress = 0
 task.spawn(function()
 	while not isCleanedUp and env.ZenxFakePlayerCleanup do
+		if Config.InstantRescueF then
+			applyInstantRescuePrompts()
+		end
+
+		if Config.AutoRescueF then
+			local now = os.clock()
+			if now - lastRescuePress >= 0.16 then
+				local showing, promptObj = isFRescuePromptShowing()
+				if showing then
+					lastRescuePress = now
+					fireInstantRescue(promptObj)
+				end
+			end
+		end
+
 		if Config.AutoTagInfector then
 			local now = os.clock()
 			if now - lastTagPress >= 0.18 and isLocalPlayerInfector() then
@@ -1151,10 +1280,9 @@ task.spawn(function()
 					end)
 				end
 			end
-			task.wait(0.08)
-		else
-			task.wait(0.25)
 		end
+
+		task.wait(0.08)
 	end
 end)
 
@@ -1186,6 +1314,8 @@ local function cleanupScript()
 	Config.SpeedEnabled = false
 	Config.CamlockEnabled = false
 	Config.AutoTagInfector = false
+	Config.InstantRescueF = false
+	Config.AutoRescueF = false
 	Config.InfJump = false
 	Config.AntiAFK = false
 	isLocked = false
@@ -1257,7 +1387,13 @@ addToggle("Nút Lock Nổi Trên Màn Hình", true, function(v)
 	refreshLockBtn()
 end)
 
-addSection("Tự Động Tag (Phe Infector)")
+addSection("Cứu Người & Tự Động Tag")
+addToggle("Cứu Người Tức Thì Khi Bấm F (Instant)", true, function(v)
+	Config.InstantRescueF = v
+end)
+addToggle("Tự Động Ấn F Khi Hiện Prompt Cứu", false, function(v)
+	Config.AutoRescueF = v
+end)
 addToggle("Tự Động Ấn F Khi Hiện Chữ F (Infector)", false, function(v)
 	Config.AutoTagInfector = v
 end)
