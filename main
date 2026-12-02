@@ -293,7 +293,7 @@ local titleLabel = create("TextLabel", {
 	Position = UDim2.new(0, 14, 0, 0),
 	Size = UDim2.new(1, -84, 1, 0),
 	Font = Enum.Font.GothamBold,
-	Text = "⚡ ZENX-FAKE A PLAYER V3.3",
+	Text = "⚡ ZENX-FAKE A PLAYER V3.4",
 	TextSize = 14,
 	TextColor3 = Color3.new(1, 1, 1),
 	TextXAlignment = Enum.TextXAlignment.Left,
@@ -831,6 +831,10 @@ end
 
 local savedJumpPower, savedJumpHeight, savedUseJumpPower = nil, nil, nil
 local infJumpConn = nil
+local lastAirHopTime = 0
+local ceilingRay = RaycastParams.new()
+ceilingRay.FilterType = Enum.RaycastFilterType.Exclude
+ceilingRay.IgnoreWater = true
 
 local function applyJumpBoost(hum, active)
 	if not hum then return end
@@ -854,6 +858,28 @@ local function applyJumpBoost(hum, active)
 	end
 end
 
+local function triggerAirHop(char, hum, hrp)
+	if not (char and hum and hrp) or hum.Health <= 0 or hum.SeatPart then return end
+	local now = os.clock()
+	if now - lastAirHopTime < 0.14 then return end
+	lastAirHopTime = now
+
+	applyJumpBoost(hum, true)
+	pcall(function()
+		hum:ChangeState(Enum.HumanoidStateType.Jumping)
+	end)
+
+	local boostVel = math.max(hum.JumpPower, Config.JumpPowerBoost)
+	local curVel = hrp.AssemblyLinearVelocity
+	local hopLift = Vector3.new(0, 1.35, 0)
+	ceilingRay.FilterDescendantsInstances = { char }
+	local hitUp = Workspace:Raycast(hrp.Position, hopLift + Vector3.new(0, 1.2, 0), ceilingRay)
+	if not hitUp or not hitUp.Instance.CanCollide then
+		hrp.CFrame = hrp.CFrame + hopLift
+	end
+	hrp.AssemblyLinearVelocity = Vector3.new(curVel.X, math.max(curVel.Y, boostVel), curVel.Z)
+end
+
 local function syncInfJumpState(active, syncToggle)
 	Config.InfJump = active and true or false
 	if infJumpConn then
@@ -871,22 +897,7 @@ local function syncInfJumpState(active, syncToggle)
 			local c = LocalPlayer.Character
 			local h = c and c:FindFirstChildOfClass("Humanoid")
 			local r = getHRP(c)
-			if h and h.Health > 0 then
-				applyJumpBoost(h, true)
-				pcall(function()
-					h:ChangeState(Enum.HumanoidStateType.Jumping)
-				end)
-				if r then
-					local jumpVel = math.max(h.JumpPower, Config.JumpPowerBoost)
-					if r.AssemblyLinearVelocity.Y < jumpVel * 0.75 then
-						r.AssemblyLinearVelocity = Vector3.new(
-							r.AssemblyLinearVelocity.X,
-							jumpVel,
-							r.AssemblyLinearVelocity.Z
-						)
-					end
-				end
-			end
+			triggerAirHop(c, h, r)
 		end)
 	else
 		applyJumpBoost(hum, false)
@@ -1000,6 +1011,12 @@ track(RunService.Heartbeat:Connect(function(dt)
 
 	if Config.InfJump then
 		applyJumpBoost(hum, true)
+		if not UserInputService:GetFocusedTextBox() and UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+			local st = hum:GetState()
+			if st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.FallingDown or hrp.AssemblyLinearVelocity.Y < 4 then
+				triggerAirHop(char, hum, hrp)
+			end
+		end
 	end
 
 	if Config.SpeedEnabled and not hum.SeatPart then
