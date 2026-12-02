@@ -230,6 +230,7 @@ local Config = {
 	SpeedKey = Enum.KeyCode.V,
 	CamlockEnabled = false,
 	LockKey = Enum.KeyCode.Q,
+	LockSmooth = 22,
 	ShowLockBtn = true,
 	UseFov = true,
 	ShowFov = true,
@@ -248,7 +249,7 @@ local Main = create("Frame", {
 	Parent = MainGui,
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.new(0.5, 0, 0.5, 0),
-	Size = UDim2.new(0, 460, 0, 360),
+	Size = UDim2.new(0, 460, 0, 380),
 	BackgroundColor3 = Theme.Background,
 	BackgroundTransparency = 0.08,
 }, { corner(14) })
@@ -259,7 +260,7 @@ local function updateScale()
 	local cam = Workspace.CurrentCamera
 	if cam then
 		local vs = cam.ViewportSize
-		Scale.Scale = math.clamp(math.min(vs.X / 520, vs.Y / 410), 0.55, 1)
+		Scale.Scale = math.clamp(math.min(vs.X / 520, vs.Y / 430), 0.55, 1)
 	end
 end
 updateScale()
@@ -296,7 +297,7 @@ local titleLabel = create("TextLabel", {
 	Position = UDim2.new(0, 14, 0, 0),
 	Size = UDim2.new(1, -84, 1, 0),
 	Font = Enum.Font.GothamBold,
-	Text = "⚡ ZENX-FAKE A PLAYER V1",
+	Text = "⚡ ZENX-FAKE A PLAYER V2",
 	TextSize = 14,
 	TextColor3 = Color3.new(1, 1, 1),
 	TextXAlignment = Enum.TextXAlignment.Left,
@@ -653,6 +654,67 @@ local function addDropdown(text, options, default, callback)
 	header.MouseButton1Click:Connect(function() toggleOpen(not open) end)
 end
 
+local function addKeybind(text, defaultKey, callback)
+	local f = create("Frame", {
+		Parent = Page,
+		Size = UDim2.new(1, 0, 0, 36),
+		BackgroundColor3 = Theme.Element,
+		BackgroundTransparency = 0.25,
+	}, { corner(8), stroke(Theme.Stroke, 1, 0.3) })
+
+	create("TextLabel", {
+		Parent = f,
+		BackgroundTransparency = 1,
+		Position = UDim2.new(0, 12, 0, 0),
+		Size = UDim2.new(1, -126, 1, 0),
+		Font = Enum.Font.Gotham,
+		Text = text,
+		TextSize = 12,
+		TextColor3 = Theme.Text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
+
+	local btn = create("TextButton", {
+		Parent = f,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.new(0, 104, 0, 24),
+		BackgroundColor3 = Theme.Off,
+		Font = Enum.Font.GothamBold,
+		Text = defaultKey.Name,
+		TextSize = 11,
+		TextColor3 = Theme.Accent,
+		AutoButtonColor = false,
+	}, { corner(6) })
+
+	local currentKey = defaultKey
+	local listening = false
+
+	btn.MouseButton1Click:Connect(function()
+		listening = true
+		btn.Text = "..."
+		btn.TextColor3 = Theme.Warn
+	end)
+
+	track(UserInputService.InputBegan:Connect(function(input, gp)
+		if listening and input.UserInputType == Enum.UserInputType.Keyboard then
+			listening = false
+			currentKey = input.KeyCode
+			btn.Text = currentKey.Name
+			btn.TextColor3 = Theme.Accent
+			if callback then task.spawn(pcall, callback, currentKey) end
+		end
+	end))
+
+	return {
+		Get = function() return currentKey end,
+		Set = function(k)
+			currentKey = k
+			btn.Text = k.Name
+		end,
+	}
+end
+
 local function getHRP(model)
 	if not model then return nil end
 	return model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")
@@ -662,6 +724,8 @@ local lockedPlayer = nil
 local targetMarker = nil
 local camlockToggleRef = nil
 local speedToggleRef = nil
+local lockBindRef = nil
+local speedBindRef = nil
 
 local function destroyMarker()
 	if targetMarker then
@@ -793,6 +857,13 @@ local function setCamlock(state, fromToggle)
 	refreshLockBtn()
 end
 
+local function setSpeedEnabled(state, fromToggle)
+	Config.SpeedEnabled = state and true or false
+	if not fromToggle and speedToggleRef then
+		speedToggleRef.Set(Config.SpeedEnabled, true)
+	end
+end
+
 LockScreenBtn.MouseButton1Click:Connect(function()
 	if not lockBtnWasDragged() then
 		setCamlock(not Config.CamlockEnabled, false)
@@ -805,16 +876,13 @@ track(UserInputService.InputBegan:Connect(function(input, gp)
 		if input.KeyCode == Config.LockKey then
 			setCamlock(not Config.CamlockEnabled, false)
 		elseif input.KeyCode == Config.SpeedKey then
-			Config.SpeedEnabled = not Config.SpeedEnabled
-			if speedToggleRef then
-				speedToggleRef.Set(Config.SpeedEnabled, true)
-			end
+			setSpeedEnabled(not Config.SpeedEnabled, false)
 		end
 	end
 end))
 
 local lastScan = 0
-RunService:BindToRenderStep("ZenxFakePlayerCamlock", Enum.RenderPriority.Last.Value, function()
+RunService:BindToRenderStep("ZenxFakePlayerCamlock", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	local cam = Workspace.CurrentCamera
 	if cam then
 		local center = getAimScreenCenter(cam)
@@ -837,6 +905,10 @@ RunService:BindToRenderStep("ZenxFakePlayerCamlock", Enum.RenderPriority.Last.Va
 		return
 	end
 
+	if cam.CameraType ~= Enum.CameraType.Custom then
+		cam.CameraType = Enum.CameraType.Custom
+	end
+
 	local targetPart = nil
 	if lockedPlayer then
 		targetPart = isTargetValid(lockedPlayer, myHrp.Position)
@@ -847,7 +919,7 @@ RunService:BindToRenderStep("ZenxFakePlayerCamlock", Enum.RenderPriority.Last.Va
 
 	if not targetPart then
 		local now = os.clock()
-		if now - lastScan >= 0.1 then
+		if now - lastScan >= 0.08 then
 			lastScan = now
 			local best = findNearestTarget()
 			if best and best.Character then
@@ -868,7 +940,9 @@ RunService:BindToRenderStep("ZenxFakePlayerCamlock", Enum.RenderPriority.Last.Va
 	local aimPos = targetPart.Position + vel * Config.AimPrediction
 	local camPos = cam.CFrame.Position
 	if (aimPos - camPos).Magnitude > 0.1 then
-		cam.CFrame = CFrame.lookAt(camPos, aimPos)
+		local goalCF = CFrame.lookAt(camPos, aimPos)
+		local alpha = math.clamp(Config.LockSmooth * math.max(dt or (1 / 60), 1 / 120), 0.15, 1)
+		cam.CFrame = cam.CFrame:Lerp(goalCF, alpha)
 	end
 end)
 
@@ -1045,8 +1119,11 @@ track(LocalPlayer.Idled:Connect(function()
 end))
 
 addSection("Di Chuyển & Tốc Độ (CFrame Speed)")
-speedToggleRef = addToggle("Bật Speed Chạy Nhanh (Phím V)", false, function(v)
+speedToggleRef = addToggle("Bật Speed Chạy Nhanh", false, function(v)
 	Config.SpeedEnabled = v
+end)
+speedBindRef = addKeybind("Phím Bật/Tắt Speed", Enum.KeyCode.V, function(keyCode)
+	Config.SpeedKey = keyCode
 end)
 addSlider("Tốc Độ Cộng Thêm", 4, 45, 18, "", function(v)
 	Config.ExtraSpeed = v
@@ -1056,8 +1133,14 @@ addToggle("Nhảy Vô Hạn (Inf Jump)", false, function(v)
 end)
 
 addSection("Camlock Mục Tiêu")
-camlockToggleRef = addToggle("Bật Camlock (Phím Q)", false, function(v)
+camlockToggleRef = addToggle("Bật Camlock", false, function(v)
 	setCamlock(v, true)
+end)
+lockBindRef = addKeybind("Phím Bật/Tắt Lock", Enum.KeyCode.Q, function(keyCode)
+	Config.LockKey = keyCode
+end)
+addSlider("Độ Mượt Khóa (Smooth)", 5, 60, 22, "", function(v)
+	Config.LockSmooth = v
 end)
 addToggle("Nút Lock Nổi Trên Màn Hình", true, function(v)
 	Config.ShowLockBtn = v
